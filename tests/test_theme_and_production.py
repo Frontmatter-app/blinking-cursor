@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QColor, QImage, QPainter, QTextCharFormat
+from PyQt6.QtGui import QColor, QFontDatabase, QImage, QPainter, QTextCharFormat
 from PyQt6.QtWidgets import QApplication, QFontComboBox
 
 from blinking_cursor import __version__
@@ -103,7 +103,8 @@ def test_default_writing_font_is_12px_and_designer_exposes_system_fonts(
     assert isinstance(dlg._txt_font, QFontComboBox)
     assert isinstance(dlg._inside_font_cb, QFontComboBox)
     assert isinstance(dlg._inside_hdr_font_cb, QFontComboBox)
-    assert dlg._inside_font_cb.count() > 10
+    if QFontDatabase.families():
+        assert dlg._inside_font_cb.count() > 10
     assert dlg._inside_size_sb.value() == 12
     assert dlg._inside_size_sb.suffix() == " px"
 
