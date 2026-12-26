@@ -261,6 +261,7 @@ _CORE_ENGLISH: frozenset[str] = frozenset(  # noqa: E501
         "full",
         "game",
         "garden",
+        "gate",
         "gave",
         "general",
         "get",
