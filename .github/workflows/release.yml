@@ -11,7 +11,15 @@ permissions:
 
 jobs:
   build-macos:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            arch: apple-silicon
+          - os: macos-15-intel
+            arch: intel
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -29,6 +37,9 @@ jobs:
       - name: Build macOS .app bundle
         run: uv run python scripts/build_release.py
 
+      - name: Ad-hoc sign macOS .app bundle
+        run: codesign --force --deep --sign - "dist/Blinking Cursor.app"
+
       - name: Package macOS .dmg installer
         run: |
           mkdir -p dmg_stage dist-installers
@@ -38,13 +49,13 @@ jobs:
             -volname "Blinking Cursor" \
             -srcfolder dmg_stage \
             -ov -format UDZO \
-            "dist-installers/Blinking-Cursor-macos.dmg"
+            "dist-installers/Blinking-Cursor-macos-${{ matrix.arch }}.dmg"
 
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v4
         with:
-          name: macos-installer
-          path: dist-installers/Blinking-Cursor-macos.dmg
+          name: macos-installer-${{ matrix.arch }}
+          path: dist-installers/Blinking-Cursor-macos-${{ matrix.arch }}.dmg
 
   build-windows:
     runs-on: windows-latest
