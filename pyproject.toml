@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blinking-cursor"
+version = "1.0.0"
+description = "Minimalistic cross-platform bookshelf markdown writer with flipping pages and story tags"
+requires-python = ">=3.11"
+dependencies = [
+    "pyqt6>=6.4",
+]
+
+[project.optional-dependencies]
+build = [
+    "pyinstaller>=6.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-qt>=4.4.0",
+    "ruff>=0.8.0",
+]
+
+[project.gui-scripts]
+blinking-cursor = "blinking_cursor:main"
+
+[project.scripts]
+blinking-cursor-dev = "blinking_cursor.dev:main"
+
+[tool.setuptools.packages.find]
+include = ["blinking_cursor*"]
+
+[tool.setuptools.package-data]
+blinking_cursor = ["features/sound_effects/assets/*", "locales/*.json"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+qt_api = "pyqt6"
