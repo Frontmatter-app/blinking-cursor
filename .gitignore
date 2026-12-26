@@ -5,5 +5,9 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 dist/
+dist-installers/
+dmg_stage/
+deb_stage/
+BlinkingCursor.AppDir/
 build/
 .DS_Store

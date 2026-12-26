@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Blinking Cursor
+Comment=Minimalistic bookshelf markdown book writer
+Exec=blinking-cursor
+Icon=blinking-cursor
+Categories=Office;WordProcessor;
+Terminal=false
+StartupWMClass=blinking-cursor

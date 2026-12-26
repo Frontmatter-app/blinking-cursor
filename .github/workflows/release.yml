@@ -10,27 +10,10 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            artifact: blinking-cursor-macos.zip
-          - os: windows-latest
-            artifact: blinking-cursor-windows.zip
-          - os: ubuntu-latest
-            artifact: blinking-cursor-linux.tar.gz
-
-    runs-on: ${{ matrix.os }}
+  build-macos:
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Linux Qt libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
@@ -43,34 +26,148 @@ jobs:
       - name: Generate native icons
         run: uv run python scripts/generate_icons.py
 
-      - name: Build application bundle
+      - name: Build macOS .app bundle
         run: uv run python scripts/build_release.py
 
-      - name: Package macOS app
-        if: runner.os == 'macOS'
+      - name: Package macOS .dmg installer
         run: |
-          cd dist
-          ditto -c -k --sequesterRsrc --keepParent "Blinking Cursor.app" "../${{ matrix.artifact }}"
+          mkdir -p dmg_stage dist-installers
+          cp -R "dist/Blinking Cursor.app" dmg_stage/
+          ln -s /Applications dmg_stage/Applications
+          hdiutil create \
+            -volname "Blinking Cursor" \
+            -srcfolder dmg_stage \
+            -ov -format UDZO \
+            "dist-installers/Blinking-Cursor-macos.dmg"
 
-      - name: Package Windows app
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Compress-Archive -Path "dist\Blinking Cursor\*" -DestinationPath "${{ matrix.artifact }}"
-
-      - name: Package Linux app
-        if: runner.os == 'Linux'
-        run: |
-          tar -czf "${{ matrix.artifact }}" -C dist "Blinking Cursor"
-
-      - name: Upload artifact
+      - name: Upload macOS DMG
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          name: macos-installer
+          path: dist-installers/Blinking-Cursor-macos.dmg
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: uv sync --extra build
+
+      - name: Generate native icons
+        run: uv run python scripts/generate_icons.py
+
+      - name: Build Windows app bundle
+        run: uv run python scripts/build_release.py
+
+      - name: Build Windows Inno Setup .exe installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-installers | Out-Null
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+          }
+          & $iscc packaging\windows\installer.iss
+          Compress-Archive -Path "dist\Blinking Cursor\*" -DestinationPath "dist-installers\Blinking-Cursor-windows-portable.zip"
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            dist-installers/Blinking-Cursor-windows-setup.exe
+            dist-installers/Blinking-Cursor-windows-portable.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux Qt & packaging libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0 libfuse2
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: uv sync --extra build
+
+      - name: Generate native icons
+        run: uv run python scripts/generate_icons.py
+
+      - name: Build Linux app bundle
+        run: uv run python scripts/build_release.py
+
+      - name: Package Linux .deb and .AppImage
+        run: |
+          mkdir -p dist-installers
+
+          # 1) Debian/Ubuntu .deb package
+          DEB_DIR="deb_stage"
+          mkdir -p "$DEB_DIR/DEBIAN" \
+                   "$DEB_DIR/opt/blinking-cursor" \
+                   "$DEB_DIR/usr/bin" \
+                   "$DEB_DIR/usr/share/applications" \
+                   "$DEB_DIR/usr/share/icons/hicolor/512x512/apps"
+
+          cp -a "dist/Blinking Cursor/." "$DEB_DIR/opt/blinking-cursor/"
+          cat > "$DEB_DIR/usr/bin/blinking-cursor" <<'EOF'
+          #!/bin/sh
+          exec "/opt/blinking-cursor/Blinking Cursor" "$@"
+          EOF
+          chmod 755 "$DEB_DIR/usr/bin/blinking-cursor"
+          cp packaging/linux/blinking-cursor.desktop "$DEB_DIR/usr/share/applications/blinking-cursor.desktop"
+          cp assets/icons/blinking-cursor.png "$DEB_DIR/usr/share/icons/hicolor/512x512/apps/blinking-cursor.png"
+
+          cat > "$DEB_DIR/DEBIAN/control" <<'EOF'
+          Package: blinking-cursor
+          Version: 1.0.0
+          Section: editors
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Frontmatter <hello@frontmatter.app>
+          Description: Minimalistic bookshelf markdown book writer
+           Every great book starts from a blinking cursor.
+          EOF
+          dpkg-deb --build "$DEB_DIR" "dist-installers/blinking-cursor-linux-amd64.deb"
+
+          # 2) Universal Linux .AppImage
+          APPDIR="BlinkingCursor.AppDir"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib/blinking-cursor"
+          cp -a "dist/Blinking Cursor/." "$APPDIR/usr/lib/blinking-cursor/"
+          cat > "$APPDIR/AppRun" <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/lib/blinking-cursor/Blinking Cursor" "$@"
+          EOF
+          chmod 755 "$APPDIR/AppRun"
+          cp packaging/linux/blinking-cursor.desktop "$APPDIR/blinking-cursor.desktop"
+          cp assets/icons/blinking-cursor.png "$APPDIR/blinking-cursor.png"
+
+          curl -fsSL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run "$APPDIR" "dist-installers/Blinking-Cursor-linux-x86_64.AppImage"
+
+      - name: Upload Linux installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-installers
+          path: |
+            dist-installers/blinking-cursor-linux-amd64.deb
+            dist-installers/Blinking-Cursor-linux-x86_64.AppImage
 
   publish:
-    needs: build
+    needs: [build-macos, build-windows, build-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
